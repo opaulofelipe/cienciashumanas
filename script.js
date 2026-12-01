@@ -4,6 +4,9 @@ const DATABASE_URL = "database.xlsx";
 
 const state = {
   items: [],
+  categories: new Map(),
+  activeCategory: null,
+  advanceTimer: null,
   order: [],
   currentPosition: 0,
   currentItem: null,
@@ -26,6 +29,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 function cacheElements() {
   [
+    "themeLobby", "themeGrid", "lobbyTitle", "activeTheme", "backToLobbyButton", "endLobbyButton",
     "gameLayout", "progressText", "progressBar", "gameTitle", "wordLengthText",
     "secondaryHint", "secondaryHintText", "maskedWord", "guessForm", "guessInput",
     "submitButton", "feedbackText", "letterHintButton", "hintButton", "skipButton", "correctStat",
@@ -41,6 +45,8 @@ function cacheElements() {
 
 function bindEvents() {
   el.guessForm.addEventListener("submit", handleGuess);
+  el.backToLobbyButton.addEventListener("click", showLobby);
+  el.endLobbyButton.addEventListener("click", showLobby);
   el.skipButton.addEventListener("click", skipCurrent);
   el.letterHintButton.addEventListener("click", revealRandomLetterHint);
   el.hintButton.addEventListener("click", showSecondaryHint);
@@ -159,12 +165,28 @@ function normalizeRows(rows) {
 
   const exibicaoIndex = header.indexOf("exibicao");
   const dicaIndex = header.indexOf("dica");
+  const categoryIndex = header.findIndex((name) => ["categoria", "tema"].includes(name));
+  const answerIndex = header.findIndex((name) => ["resposta", "palavra"].includes(name));
+  const clueIndex = header.findIndex((name) => ["exibicao", "contexto", "enunciado"].includes(name));
+  const aliasIndex = header.findIndex((name) => ["alternativas", "aliases"].includes(name));
   const firstHeaderIsBlank = !header[0];
 
   let items = [];
 
   // Formato A: 1ª coluna sem cabeçalho = resposta; "exibicao" = contexto; "dica" = dica opcional.
-  if (firstHeaderIsBlank && exibicaoIndex >= 0) {
+  if (categoryIndex >= 0) {
+    if (answerIndex < 0 || clueIndex < 0) {
+      throw new Error("Use os cabeçalhos Categoria, Resposta, Exibição e Dica.");
+    }
+    items = dataRows.map((row, index) => ({
+      category: cleanCell(row[categoryIndex]),
+      answer: cleanCell(row[answerIndex]),
+      clue: cleanCell(row[clueIndex]),
+      extraHint: dicaIndex >= 0 ? cleanCell(row[dicaIndex]) : "",
+      aliases: aliasIndex >= 0 ? cleanCell(row[aliasIndex]).split("|").map(cleanCell).filter(Boolean) : [],
+      sourceRow: index + 2,
+    })).filter((item) => item.category);
+  } else if (firstHeaderIsBlank && exibicaoIndex >= 0) {
     items = dataRows.map((row, index) => ({
       answer: cleanCell(row[0]),
       clue: cleanCell(row[exibicaoIndex]),
@@ -194,12 +216,14 @@ function normalizeRows(rows) {
     });
   }
 
-  items = items.filter((item) => item.answer && item.clue);
+  items = items.filter((item) => item.answer && item.clue).map((item) => ({
+    ...item, category: item.category || "Geral", aliases: item.aliases || [],
+  }));
 
   // Remove duplicatas exatas de resposta + contexto, sem alterar a primeira ocorrência.
   const seen = new Set();
   items = items.filter((item) => {
-    const key = `${normalizeForComparison(item.answer)}::${normalizeForComparison(item.clue)}`;
+    const key = `${normalizeForComparison(item.category)}::${normalizeForComparison(item.answer)}::${normalizeForComparison(item.clue)}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -215,16 +239,80 @@ function normalizeRows(rows) {
 }
 
 function setDatabase(items, sourceName) {
-  state.items = items;
-  el.databaseStatus.textContent = `${items.length} ${items.length === 1 ? "item" : "itens"}`;
+  state.categories = new Map();
+  for (const item of items) {
+    const key = normalizeForComparison(item.category);
+    if (!key) continue;
+    if (!state.categories.has(key)) {
+      state.categories.set(key, { name: item.category, items: [] });
+    }
+    state.categories.get(key).items.push(item);
+  }
+  if (!state.categories.size) throw new Error("Nenhum tema válido encontrado.");
   el.databaseStatus.title = `Fonte: ${sourceName}`;
   el.gameLayout.setAttribute("aria-busy", "false");
   hideLoading();
+  renderLobby();
+  showLobby();
+}
+
+function cancelAdvance() {
+  window.clearTimeout(state.advanceTimer);
+  state.advanceTimer = null;
+}
+
+function renderLobby() {
+  el.themeGrid.replaceChildren();
+  const categories = [...state.categories.entries()].sort((a, b) =>
+    a[1].name.localeCompare(b[1].name, "pt-BR"));
+  categories.forEach(([key, category], index) => {
+    const button = document.createElement("button");
+    button.className = "theme-card";
+    button.type = "button";
+    const number = document.createElement("span");
+    number.className = "theme-number";
+    number.textContent = String(index + 1).padStart(2, "0");
+    const title = document.createElement("strong");
+    title.textContent = category.name;
+    const count = document.createElement("span");
+    count.className = "theme-count";
+    count.textContent = `${category.items.length} ${category.items.length === 1 ? "item" : "itens"}`;
+    const action = document.createElement("span");
+    action.className = "theme-action";
+    action.textContent = "Começar →";
+    button.append(number, title, count, action);
+    button.addEventListener("click", () => selectTheme(key));
+    el.themeGrid.appendChild(button);
+  });
+}
+
+function showLobby() {
+  cancelAdvance();
+  if (el.endDialog.open) el.endDialog.close();
+  state.currentItem = null;
+  state.activeCategory = null;
+  state.items = [];
+  state.order = [];
+  el.gameLayout.hidden = true;
+  el.themeLobby.hidden = false;
+  el.lobbyTitle.focus({ preventScroll: true });
+}
+
+function selectTheme(key) {
+  const category = state.categories.get(key);
+  if (!category) return;
+  state.activeCategory = key;
+  state.items = category.items;
+  el.activeTheme.textContent = category.name;
+  el.databaseStatus.textContent = `${category.items.length} ${category.items.length === 1 ? "item" : "itens"}`;
+  el.themeLobby.hidden = true;
+  el.gameLayout.hidden = false;
   startNewGame(false);
 }
 
 function startNewGame(announce = false) {
   if (!state.items.length) return;
+  cancelAdvance();
 
   state.order = shuffle([...Array(state.items.length).keys()]);
   state.currentPosition = 0;
@@ -357,7 +445,8 @@ function handleGuess(event) {
     return;
   }
 
-  const isCorrect = normalizeForComparison(guess) === normalizeForComparison(state.currentItem.answer);
+  const accepted = [state.currentItem.answer, ...state.currentItem.aliases];
+  const isCorrect = accepted.some((answer) => normalizeForComparison(guess) === normalizeForComparison(answer));
 
   if (isCorrect) {
     state.correct += 1;
@@ -367,7 +456,7 @@ function handleGuess(event) {
     setFeedback("Correto. Avançando para a próxima palavra…", "success");
     lockCurrentRound();
     updateStats();
-    window.setTimeout(goToNextItem, 850);
+    state.advanceTimer = window.setTimeout(goToNextItem, 850);
   } else {
     state.wrong += 1;
     state.streak = 0;
@@ -387,7 +476,7 @@ function skipCurrent() {
   setFeedback(`Resposta: ${state.currentItem.answer}`, "error");
   lockCurrentRound();
   updateStats();
-  window.setTimeout(goToNextItem, 1250);
+  state.advanceTimer = window.setTimeout(goToNextItem, 1250);
 }
 
 function revealRandomLetterHint() {
@@ -436,7 +525,7 @@ function finishRoundAfterHints() {
   setFeedback(`Limite de dicas atingido. Resposta: ${state.currentItem.answer}`, "error");
   lockCurrentRound();
   updateStats();
-  window.setTimeout(goToNextItem, 1500);
+  state.advanceTimer = window.setTimeout(goToNextItem, 1500);
 }
 
 function updateLetterHintButton() {
@@ -466,11 +555,16 @@ function lockCurrentRound() {
 }
 
 function goToNextItem() {
+  state.advanceTimer = null;
+  if (!state.activeCategory) return;
   state.currentPosition += 1;
   loadCurrentItem();
 }
 
 function finishGame() {
+  state.currentItem = null;
+  updateStats();
+  updateProgress();
   const attempts = state.correct + state.wrong;
   const accuracy = attempts ? Math.round((state.correct / attempts) * 100) : 0;
 
