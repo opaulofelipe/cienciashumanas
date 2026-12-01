@@ -1,6 +1,7 @@
 "use strict";
 
 const DATABASE_URL = "database.xlsx";
+const MAX_LETTER_HINTS = 4;
 
 const state = {
   items: [],
@@ -32,7 +33,7 @@ function cacheElements() {
     "themeLobby", "themeGrid", "lobbyTitle", "activeTheme", "backToLobbyButton", "endLobbyButton",
     "gameLayout", "progressText", "progressBar", "gameTitle", "wordLengthText",
     "secondaryHint", "secondaryHintText", "maskedWord", "guessForm", "guessInput",
-    "submitButton", "feedbackText", "letterHintButton", "hintButton", "skipButton", "correctStat",
+    "submitButton", "feedbackText", "letterHintButton", "hintButton", "revealButton", "skipButton", "correctStat",
     "streakStat", "wrongStat", "remainingStat", "accuracyStat", "accuracyBar",
     "databaseStatus", "restartButton", "reloadDatabaseButton", "helpButton",
     "helpDialog", "closeHelpButton", "understoodButton", "endDialog", "endSummary",
@@ -48,6 +49,7 @@ function bindEvents() {
   el.backToLobbyButton.addEventListener("click", showLobby);
   el.endLobbyButton.addEventListener("click", showLobby);
   el.skipButton.addEventListener("click", skipCurrent);
+  el.revealButton.addEventListener("click", revealCurrent);
   el.letterHintButton.addEventListener("click", revealRandomLetterHint);
   el.hintButton.addEventListener("click", showSecondaryHint);
   el.restartButton.addEventListener("click", () => startNewGame(true));
@@ -358,6 +360,8 @@ function loadCurrentItem() {
   el.guessInput.disabled = false;
   el.submitButton.disabled = false;
   el.skipButton.disabled = false;
+  el.skipButton.textContent = "Pular";
+  el.revealButton.disabled = false;
   clearFeedback();
 
   renderMaskedWord(false);
@@ -368,7 +372,7 @@ function loadCurrentItem() {
 }
 
 function getRevealCount(letterCount) {
-  if (letterCount <= 4) return Math.min(1, letterCount);
+  if (letterCount <= 4) return Math.min(1, Math.max(0, letterCount - 1));
   if (letterCount <= 7) return 2;
   if (letterCount <= 10) return 3;
   return 4;
@@ -467,74 +471,70 @@ function handleGuess(event) {
 }
 
 function skipCurrent() {
-  if (!state.currentItem || state.answeredCurrent) return;
+  if (!state.currentItem) return;
+  if (state.answeredCurrent) {
+    // Only a manually revealed round allows a manual advance.
+    if (!el.skipButton.disabled) goToNextItem();
+    return;
+  }
+  state.wrong += 1;
+  state.streak = 0;
+  state.answeredCurrent = true;
+  lockCurrentRound();
+  goToNextItem();
+}
 
+function revealCurrent() {
+  if (!state.currentItem || state.answeredCurrent) return;
   state.wrong += 1;
   state.streak = 0;
   state.answeredCurrent = true;
   renderMaskedWord(true);
   setFeedback(`Resposta: ${state.currentItem.answer}`, "error");
   lockCurrentRound();
+  el.skipButton.disabled = false;
+  el.skipButton.textContent = "Próxima palavra";
   updateStats();
-  state.advanceTimer = window.setTimeout(goToNextItem, 1250);
+  el.skipButton.focus({ preventScroll: true });
+}
+
+function remainingLetterHints() {
+  if (!state.currentItem) return 0;
+  const hidden = Array.from(state.currentItem.answer).filter(
+    (char, index) => isLetterOrNumber(char) && !state.revealedIndexes.has(index)
+  ).length;
+  // Reserve the last hidden letter, even in very short answers.
+  return Math.max(0, Math.min(MAX_LETTER_HINTS - state.letterHintsUsed, hidden - 1));
 }
 
 function revealRandomLetterHint() {
-  if (!state.currentItem || state.answeredCurrent) return;
-
-  const characters = Array.from(state.currentItem.answer);
+  if (!state.currentItem || state.answeredCurrent || !remainingLetterHints()) return;
   const hiddenLetterIndexes = [];
-
-  characters.forEach((char, index) => {
-    if (isLetterOrNumber(char) && !state.revealedIndexes.has(index)) {
-      hiddenLetterIndexes.push(index);
-    }
+  Array.from(state.currentItem.answer).forEach((char, index) => {
+    if (isLetterOrNumber(char) && !state.revealedIndexes.has(index)) hiddenLetterIndexes.push(index);
   });
-
-  if (!hiddenLetterIndexes.length) {
-    finishRoundAfterHints();
-    return;
-  }
-
   const randomIndex = hiddenLetterIndexes[Math.floor(Math.random() * hiddenLetterIndexes.length)];
   state.revealedIndexes.add(randomIndex);
   state.letterHintsUsed += 1;
   renderMaskedWord(false);
   updateLetterHintButton();
 
-  const stillHidden = hiddenLetterIndexes.length - 1;
-
-  if (state.letterHintsUsed >= 3 || stillHidden === 0) {
-    finishRoundAfterHints();
-    return;
-  }
-
-  const remaining = 3 - state.letterHintsUsed;
-  setFeedback(
-    `Uma letra foi revelada. Você ainda pode usar ${remaining} ${remaining === 1 ? "dica" : "dicas"}.`
+  const remaining = remainingLetterHints();
+  setFeedback(remaining
+    ? `Uma letra foi revelada. Você ainda pode usar ${remaining} ${remaining === 1 ? "dica" : "dicas"}.`
+    : "Dicas de letras esgotadas. Continue tentando ou escolha revelar a resposta ou pular."
   );
 }
 
-function finishRoundAfterHints() {
-  if (!state.currentItem || state.answeredCurrent) return;
-
-  state.wrong += 1;
-  state.streak = 0;
-  state.answeredCurrent = true;
-  renderMaskedWord(true);
-  setFeedback(`Limite de dicas atingido. Resposta: ${state.currentItem.answer}`, "error");
-  lockCurrentRound();
-  updateStats();
-  state.advanceTimer = window.setTimeout(goToNextItem, 1500);
-}
-
 function updateLetterHintButton() {
-  const remaining = Math.max(3 - state.letterHintsUsed, 0);
-  el.letterHintButton.textContent =
-    `Dica · ${remaining} ${remaining === 1 ? "restante" : "restantes"}`;
-  el.letterHintButton.setAttribute(
-    "aria-label",
-    `Revelar uma letra aleatória. ${remaining} ${remaining === 1 ? "dica restante" : "dicas restantes"}.`
+  const remaining = remainingLetterHints();
+  el.letterHintButton.disabled = remaining === 0 || state.answeredCurrent;
+  el.letterHintButton.textContent = remaining
+    ? `Dica · ${remaining} ${remaining === 1 ? "restante" : "restantes"}`
+    : "Dicas esgotadas";
+  el.letterHintButton.setAttribute("aria-label", remaining
+    ? `Revelar uma letra aleatória. ${remaining} ${remaining === 1 ? "dica restante" : "dicas restantes"}.`
+    : "Dicas de letras esgotadas. Você ainda pode responder."
   );
 }
 
@@ -550,6 +550,7 @@ function lockCurrentRound() {
   el.guessInput.disabled = true;
   el.submitButton.disabled = true;
   el.skipButton.disabled = true;
+  el.revealButton.disabled = true;
   el.letterHintButton.disabled = true;
   el.hintButton.disabled = true;
 }

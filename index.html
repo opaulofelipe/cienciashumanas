@@ -18,7 +18,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.jpg" />
   <link rel="preconnect" href="https://cdn.sheetjs.com" />
-  <link rel="stylesheet" href="styles.css?v=2" />
+  <link rel="stylesheet" href="styles.css?v=3" />
 </head>
 <body>
   <div class="app-shell">
@@ -109,8 +109,9 @@
         </form>
 
         <div class="game-actions">
-          <button class="button button-secondary" id="letterHintButton" type="button">Dica · 3 restantes</button>
+          <button class="button button-secondary" id="letterHintButton" type="button">Dica · 4 restantes</button>
           <button class="button button-secondary" id="hintButton" type="button" hidden>Mostrar dica</button>
+          <button class="button button-ghost" id="revealButton" type="button">Revelar resposta</button>
           <button class="button button-ghost" id="skipButton" type="button">Pular</button>
         </div>
       </section>
@@ -180,7 +181,7 @@
         <div><strong>8–10 letras</strong><span>3 reveladas</span></div>
         <div><strong>11+ letras</strong><span>4 reveladas</span></div>
       </div>
-      <p class="modal-note">Espaços, hífens e pontuação ficam visíveis e não entram na contagem de letras reveladas. O botão de dica revela uma letra aleatória ainda oculta. É possível usá-lo no máximo 3 vezes; ao usar a terceira dica, a rodada é perdida e a resposta completa é revelada.</p>
+      <p class="modal-note">Espaços, hífens e pontuação ficam visíveis e não entram na contagem de letras reveladas. O botão de dica revela uma letra aleatória ainda oculta. Você pode pedir até 4 letras adicionais, mantendo pelo menos uma letra oculta. Em palavras curtas, as dicas podem acabar antes. Mesmo depois de esgotá-las, você pode continuar tentando responder. Use Revelar resposta para conferir a solução e depois Próxima palavra para avançar, ou Pular para avançar sem revelar. Revelar ou pular conta como erro; usar dicas não.</p>
       <button class="button button-primary button-full" id="understoodButton" type="button">Entendi</button>
     </div>
   </dialog>
@@ -217,6 +218,6 @@
   <noscript>Este jogo precisa de JavaScript habilitado.</noscript>
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="script.js?v=2" defer></script>
+  <script src="script.js?v=3" defer></script>
 </body>
 </html>
