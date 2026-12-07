@@ -2913,7 +2913,7 @@ function cacheElements() {
     "secondaryHint", "secondaryHintText", "maskedWord", "guessForm", "guessInput",
     "submitButton", "feedbackText", "letterHintButton", "hintButton", "revealButton", "skipButton", "correctStat",
     "streakStat", "wrongStat", "remainingStat", "accuracyStat", "accuracyBar",
-    "databaseStatus", "restartButton", "reloadDatabaseButton", "helpButton",
+    "databaseStatus", "restartButton", "helpButton",
     "helpDialog", "closeHelpButton", "understoodButton", "endDialog", "endSummary",
     "endScore", "playAgainButton", "loadingLayer", "loadingTitle", "loadingMessage"
   ].forEach((id) => {
@@ -2928,7 +2928,6 @@ function bindEvents() {
   el.letterHintButton.addEventListener("click", revealRandomLetterHint);
   el.hintButton.addEventListener("click", showSecondaryHint);
   el.restartButton.addEventListener("click", () => startNewGame(true));
-  el.reloadDatabaseButton.addEventListener("click", () => loadDatabase(true));
 
   el.helpButton.addEventListener("click", () => el.helpDialog.showModal());
   el.closeHelpButton.addEventListener("click", () => el.helpDialog.close());
